@@ -45,8 +45,41 @@ private:
     using SliderAttachment = AudioProcessorValueTreeState::SliderAttachment;
 
     void timerCallback() override;
-    void paintHeader (Graphics&, Rectangle<int> header);
-    int titleRight() const;
+
+    /** Whether any of the manipulations does something as things stand. */
+    bool isManipulating() const;
+
+    /** One voice of a row of five, in its own colour when it is in. */
+    struct VoiceChip final : Button
+    {
+        VoiceChip() : Button ({}) {}
+
+        void paintButton (Graphics& g, bool over, bool) override
+        {
+            const auto r = getLocalBounds().toFloat();
+            const auto on = getToggleState();
+
+            g.setColour (on ? colour.withAlpha (0.2f) : sobre::well);
+            g.fillRoundedRectangle (r, 7.0f);
+            g.setColour (on ? colour : over ? sobre::idle.brighter (0.25f) : sobre::frame);
+            g.drawRoundedRectangle (r.reduced (0.5f), 7.0f, 1.0f);
+            g.setColour (on ? colour : over ? sobre::ink : sobre::low);
+            g.setFont (sobre::text (12.5f));
+            g.drawText (getButtonText(), r, Justification::centred, false);
+        }
+
+        Colour colour;
+    };
+
+    /** What opens the manipulations and folds them away: the whole strip
+        when they are folded, their heading when they are open. */
+    struct SideTab final : Button
+    {
+        SideTab() : Button ("Manipulate") {}
+        void paintButton (Graphics&, bool over, bool down) override;
+
+        bool open = false, active = false;
+    };
 
     /** Fills the preset menu from what is built in and what is on disk. */
     void refreshPresets();
@@ -76,13 +109,13 @@ private:
 
     // la barre « Nuit » (presets, IN, A/B, copier/coller, menu ⋯ avec la couleur de l'interface), à la place de l'en-tête
 
-    static constexpr int kBarUnits = 1096;   // 50 points de haut = 68 pixels à la taille d'ouverture (1490)
+    static constexpr int kBarUnits = 1440;
+    static constexpr float kSheetWidth = 1440.0f, kSheetHeight = 720.0f;   // la fenêtre à 100 %
 
     static Image barSigil();
 
-    onirique::nuit::Bar bar { processor.presets, processor.apvts, "DOUBLEBOX", barSigil(), kBarUnits, 1490 };
+    onirique::nuit::Bar bar { processor.presets, processor.apvts, "DOUBLEBOX", barSigil(), kBarUnits, 1440 };
 
-    int headerHeight() const { return roundToInt (50.0f * (float) getWidth() / (float) kBarUnits); }
 
     StageDisplay stage;
     EqDisplay eq;
@@ -100,27 +133,25 @@ private:
 
     // The column: the pitch and the formant with the voices they are for,
     // how much the doubles wander, and the EQ.
-    Knob pitch { "PITCH" }, formant { "FORMANT" }, drift { "DRIFT" }, rate { "RATE" };
-    TextButton applyButtons[dbx::kNumVoices];
-    TextButton eqButton { "EQ" }, eqAllButton { "ALL" }, eqDoublesButton { "DOUBLES" };
+    Knob pitch { "Pitch" }, formant { "Formant" }, drift { "Drift" }, rate { "Rate" };
+    VoiceChip applyButtons[dbx::kNumVoices];
+    TextButton eqButton { "EQ" }, eqAllButton { "All" }, eqDoublesButton { "Doubles" };
     std::unique_ptr<ParameterAttachment> eqTargetAttachment;
 
     // The column on the right: what else can be done to a voice, with the
     // voices it is done to.
-    Knob harmonics { "HARMONICS" }, fm { "FM" }, alternator { "ALTERNATOR" }, smear { "SMEAR" };
-    Knob ratio { "RATIO" }, octave { "OCTAVE" }, glide { "GLIDE" }, stereo { "STEREO" }, spread { "DETUNE" };
-    TextButton snapButton { "SNAP" };
-    ValueField wet { "DRY / WET" };
-    TextButton manipButtons[dbx::kNumVoices];
+    Knob harmonics { "Harmonics" }, fm { "FM" }, alternator { "Alternator" }, smear { "Smear" };
+    Knob ratio { "Ratio" }, octave { "Octave" }, glide { "Glide" }, stereo { "Stereo" }, spread { "Detune" };
+    SideTab sideTab;
+    TextButton snapButton { "Snap" };
+    ValueField wet { "Dry / wet" };
+    VoiceChip manipButtons[dbx::kNumVoices];
 
     // The foot.
-    ValueField doubles { "DOUBLES" }, width { "WIDTH" }, output { "OUT" };
+    ValueField doubles { "Doubles" }, width { "Width" }, output { "Output" };
 
     std::vector<std::unique_ptr<ButtonAttachment>> buttonAttachments;
     std::vector<std::unique_ptr<SliderAttachment>> sliderAttachments;
-
-    // Where the column's headings are written, set by resized().
-    Rectangle<int> shiftHeading, applyHeading, driftRule, eqRule, manipHeading, manipApplyHeading;
 
     //==============================================================================
     /** The description of whatever the pointer is resting on.
@@ -153,14 +184,6 @@ private:
     Point<int> restingAt;
     uint32 restingSince = 0;
 
-    /** The sigil with its ember glow already baked in, at twice the size it is
-        drawn so it stays sharp on a scaled display. */
-    Image logo;
-
-    /** When the editor opened: the light that runs along the foot of the
-        header, and the stars beside the name, keep time from here. */
-    double openedAt = Time::getMillisecondCounterHiRes();
-
     // Last, so that it is destroyed first and drawn over everything else.
     std::unique_ptr<license::Overlay> licenseOverlay;
 
@@ -168,7 +191,6 @@ private:
 
     int themeSeen = -1;
 
-    juce::Image daBackdrop;   // le fond de VOCALBOX, calculé une fois par taille
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DoubleBoxEditor)
 };

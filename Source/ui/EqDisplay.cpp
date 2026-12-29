@@ -13,6 +13,7 @@
 #endif
 #include "EqDisplay.h"
 
+#include "OniriqueSobre.h"
 #include "Theme.h"
 
 namespace onirique
@@ -25,13 +26,13 @@ namespace
     constexpr float kMinHz = 20.0f;
     constexpr float kMaxHz = 20000.0f;
     constexpr float kSpan = 15.0f;      // dB from the middle line to either edge
-    constexpr float kPointRadius = 5.5f;
+    constexpr float kPointRadius = 6.5f;
 }
 
 const EqDisplay::Band& EqDisplay::band (int index)
 {
-    static const Band bands[2] = { { "lo_freq", "lo_gain", "LOW", Colour (0xffffb454) },
-                                   { "hi_freq", "hi_gain", "HIGH", Colour (0xff58d5e3) } };
+    static const Band bands[2] = { { "lo_freq", "lo_gain", "Low", Colour (0xffffb454) },
+                                   { "hi_freq", "hi_gain", "High", Colour (0xff58d5e3) } };
     return bands[jlimit (0, 1, index)];
 }
 
@@ -42,7 +43,7 @@ EqDisplay::EqDisplay (DoubleBoxProcessor& p) : processor (p)
 
 void EqDisplay::resized()
 {
-    plot = getLocalBounds().toFloat().reduced (1.0f).withTrimmedBottom (15.0f);
+    plot = getLocalBounds().toFloat().reduced (10.0f).withTrimmedBottom (16.0f);
 }
 
 float EqDisplay::xForHz (float hz) const
@@ -179,94 +180,49 @@ void EqDisplay::mouseDoubleClick (const MouseEvent& e)
 //==============================================================================
 void EqDisplay::paint (Graphics& g)
 {
-    const auto bounds = getLocalBounds().toFloat().reduced (0.5f).withTrimmedBottom (14.0f);
     const auto settings = processor.readSettings();
     const auto rate = processor.getEqSampleRate();
     const auto on = settings.eqOn;
 
-    // posé sur le fond, sans cadre
-
+    for (const auto& [hz, name] : std::initializer_list<std::pair<float, const char*>> { { 100.0f, "100" }, { 1000.0f, "1k" }, { 10000.0f, "10k" } })
     {
-        Graphics::ScopedSaveState clip (g);
-        Path frame;
-        frame.addRoundedRectangle (bounds, 9.0f);
-        g.reduceClipRegion (frame);
-
-        for (const auto hz : { 100.0f, 1000.0f, 10000.0f })
-        {
-            g.setColour (Colour (0xffffd2d6).withAlpha (0.08f));
-            g.fillRect (xForHz (hz), plot.getY(), 1.0f, plot.getHeight());
-        }
-
-        g.setColour (Colour (0xffffd2d6).withAlpha (0.2f));
-        g.fillRect (plot.getX(), yForDb (0.0f), plot.getWidth(), 1.0f);
-
-        // The curve as it is heard, both shelves together.
-        auto drawn = settings;
-        drawn.eqOn = true;
-
-        Path curve;
-        curve.startNewSubPath (plot.getX(), yForDb (dbx::eqDb (drawn, kMinHz, rate)));
-
-        for (auto x = plot.getX() + 2.0f; x <= plot.getRight(); x += 2.0f)
-            curve.lineTo (x, yForDb (dbx::eqDb (drawn, hzForX (x), rate)));
-
-        auto fill = curve;
-        fill.lineTo (plot.getRight(), yForDb (0.0f));
-        fill.lineTo (plot.getX(), yForDb (0.0f));
-        fill.closeSubPath();
-
-        g.setColour (ember.withAlpha (on ? 0.2f : 0.06f));
-        g.fillPath (fill);
-        g.setColour (Colours::white.withAlpha (on ? 0.95f : 0.3f));
-        g.strokePath (curve, PathStrokeType (1.6f, PathStrokeType::curved, PathStrokeType::rounded));
-
-        for (int i = 0; i < 2; ++i)
-        {
-            const auto centre = pointOf (i);
-            const auto colour = band (i).colour.withMultipliedAlpha (on ? 1.0f : 0.45f);
-            const auto shape = Rectangle<float> (2.0f * kPointRadius, 2.0f * kPointRadius).withCentre (centre);
-
-            if (i == hovered || i == dragging)
-            {
-                g.setColour (colour.withAlpha (0.22f));
-                g.fillEllipse (shape.expanded (5.0f));
-            }
-
-            g.setColour (Colour (0xff120607));
-            g.fillEllipse (shape.expanded (1.5f));
-            g.setColour (colour);
-            g.fillEllipse (shape);
-            g.setColour (Colours::white.withAlpha (on ? 0.85f : 0.4f));
-            g.drawEllipse (shape, 1.1f);
-        }
+        sobre::vline (g, xForHz (hz), plot.getY(), plot.getBottom(), sobre::grid);
+        sobre::write (g, name, xForHz (hz), plot.getBottom() + 17.0f, sobre::mono (11.0f), sobre::dim);
     }
 
+    sobre::hline (g, plot.getX(), plot.getRight(), yForDb (0.0f), sobre::axis);
 
-    // Under the curve: what the point in hand is set to, or the two gains.
-    g.setFont (monoFont (9.5f));
+    // The curve as it is heard, both shelves together.
+    auto drawn = settings;
+    drawn.eqOn = true;
 
-    const auto foot = Rectangle<float> (bounds.getX() + 2.0f, bounds.getBottom() + 1.0f, bounds.getWidth() - 4.0f, 13.0f);
-    const auto shown = dragging >= 0 ? dragging : hovered;
+    Path curve;
+    curve.startNewSubPath (plot.getX(), yForDb (dbx::eqDb (drawn, kMinHz, rate)));
 
-    auto describe = [this] (int i)
+    for (auto x = plot.getX() + 2.0f; x <= plot.getRight(); x += 2.0f)
+        curve.lineTo (x, yForDb (dbx::eqDb (drawn, hzForX (x), rate)));
+
+    const auto line = Colours::white.withAlpha (on ? 1.0f : 0.35f);
+    g.setColour (line);
+    g.strokePath (curve, PathStrokeType (2.0f, PathStrokeType::curved, PathStrokeType::rounded));
+
+    for (int i = 0; i < 2; ++i)
+    {
+        const auto shape = Rectangle<float> (2.0f * kPointRadius, 2.0f * kPointRadius).withCentre (pointOf (i));
+
+        g.setColour (i == hovered || i == dragging ? sobre::accent() : sobre::ground);
+        g.fillEllipse (shape);
+        g.setColour (line.withAlpha (1.0f).overlaidWith (sobre::ground.withAlpha (on ? 0.0f : 0.6f)));
+        g.drawEllipse (shape, 2.0f);
+    }
+
+    // What the point in hand is set to.
+    if (const auto shown = dragging >= 0 ? dragging : hovered; shown >= 0)
     {
         const auto& state = processor.apvts;
-        return state.getParameter (band (i).freq)->getCurrentValueAsText() + "  "
-               + state.getParameter (band (i).gain)->getCurrentValueAsText();
-    };
-
-    if (shown >= 0)
-    {
-        g.setColour (band (shown).colour);
-        g.drawText (String (band (shown).name) + "  " + describe (shown), foot, Justification::centred, false);
-    }
-    else
-    {
-        g.setColour (band (0).colour.withAlpha (0.8f));
-        g.drawText (processor.apvts.getParameter ("lo_gain")->getCurrentValueAsText(), foot, Justification::centredLeft, false);
-        g.setColour (band (1).colour.withAlpha (0.8f));
-        g.drawText (processor.apvts.getParameter ("hi_gain")->getCurrentValueAsText(), foot, Justification::centredRight, false);
+        sobre::write (g, state.getParameter (band (shown).freq)->getCurrentValueAsText() + "  "
+                             + state.getParameter (band (shown).gain)->getCurrentValueAsText(),
+                      plot.getCentreX(), plot.getY() + 6.0f, sobre::mono (11.5f), sobre::ink);
     }
 }
 

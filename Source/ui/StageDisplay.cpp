@@ -20,21 +20,19 @@ using namespace theme;
 
 namespace
 {
-    constexpr float kPointRadius = 7.5f;
-    constexpr int kPanelHeight = 132;
+    constexpr float kPointRadius = 13.0f;
+    constexpr int kPanelHeight = 196;
 
     // The range of a voice's level, which is the height of the stage.
     constexpr float kTopDb = 6.0f;
     constexpr float kBottomDb = -36.0f;
 
-    // Room kept inside the plot, so that a point at the edge of its range
-    // still has its name over it and its values under it.
-    constexpr float kInsetX = 66.0f;
-    constexpr float kInsetTop = 34.0f;
-    constexpr float kInsetBottom = 44.0f;
+    // Room kept inside the plot, so that a voice at the far side still has
+    // its values beside it.
+    constexpr float kInsetX = 76.0f;
 
-    const Colour kVoiceColours[dbx::kNumVoices] = { Colour (0xffa98bff), Colour (0xff58d5e3), Colour (0xffffecee),
-                                                    Colour (0xffffb454), Colour (0xffff5f9e) };
+    const Colour kVoiceColours[dbx::kNumVoices] = { Colour (0xffa98bff), Colour (0xff4fd0dd), Colour (0xffffffff),
+                                                    Colour (0xffffb050), Colour (0xffff5fa8) };
 
     /** A number that says which way it goes, without decimals it has no use for. */
     String signedText (float value)
@@ -67,7 +65,7 @@ public:
         const auto r = jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f;
         const auto lit = getToggleState() || down;
 
-        auto colour = lit ? accent.brighter (0.2f) : (over ? Colours::white : Colour (0xffcdb6ba));
+        auto colour = lit ? accent : (over ? Colours::white : sobre::dim);
         colour = colour.withMultipliedAlpha (isEnabled() ? 1.0f : 0.3f);
 
         const PathStrokeType stroke (1.6f, PathStrokeType::curved, PathStrokeType::rounded);
@@ -76,10 +74,10 @@ public:
         if (icon == Icon::power)
         {
             // The one button with a rim, as the main switch of the voice.
-            g.setColour (Colour (0x59000000));
-            g.fillEllipse (bounds.reduced (1.5f));
-            g.setColour (colour.withMultipliedAlpha (0.55f));
-            g.drawEllipse (bounds.reduced (1.5f), 1.0f);
+            g.setColour (sobre::well);
+            g.fillEllipse (bounds.reduced (1.0f));
+            g.setColour (colour);
+            g.drawEllipse (bounds.reduced (1.0f), 1.6f);
 
             const auto a = r * 0.36f;
             p.addCentredArc (centre.x, centre.y + a * 0.1f, a, a, 0.0f, 0.75f, MathConstants<float>::twoPi - 0.75f, true);
@@ -118,20 +116,9 @@ public:
             addAndMakeVisible (*b);
 
         power.onClick = [this] { toggle (&VoiceIds::on); };
-        shiftButton.onClick = [this] { toggle (&VoiceIds::shift); };
-        manipButton.onClick = [this] { toggle (&VoiceIds::manip); };
 
         previous.onClick = [this] { if (onStep != nullptr) onStep (-1); };
         next.onClick = [this] { if (onStep != nullptr) onStep (1); };
-
-        title.setJustificationType (Justification::centredLeft);
-        title.setInterceptsMouseClicks (false, false);
-        addAndMakeVisible (title);
-
-        caption.setJustificationType (Justification::centredLeft);
-        caption.setColour (Label::textColourId, haze);
-        caption.setInterceptsMouseClicks (false, false);
-        addAndMakeVisible (caption);
 
         controls[0].knob = &delay;
         controls[1].knob = &detune;
@@ -166,8 +153,6 @@ public:
             };
         }
 
-        addAndMakeVisible (shiftButton);
-        addAndMakeVisible (manipButton);
     }
 
     /** What the panel now stands for. primary is the voice it shows. */
@@ -191,11 +176,10 @@ public:
         for (auto* b : { &power, &previous, &next })
             b->accent = colour;
 
-        title.setText (several ? String ("SEVERAL") : voiceName (primary).toUpperCase(), dontSendNotification);
-        title.setColour (Label::textColourId, colour);
-        caption.setText (several ? String ((int) voices.size()) + " voices"
-                                 : String (primary == dbx::kCentreVoice ? "the voice itself" : "double"),
-                         dontSendNotification);
+        title = several ? String ("Several voices") : sobre::sentence (voiceName (primary)) + " voice";
+        caption = several ? String ((int) voices.size()) + " selected"
+                          : String (primary == dbx::kCentreVoice ? "the voice itself"
+                                    : std::abs (primary - dbx::kCentreVoice) == 1 ? "inner double" : "outer double");
 
         refresh (true);
         repaint();
@@ -209,10 +193,6 @@ public:
         const auto on = real (ids.on) > 0.5f;
 
         power.setToggleState (on, dontSendNotification);
-        shiftButton.setToggleState (real (ids.shift) > 0.5f, dontSendNotification);
-        shiftButton.setAlpha (on ? 1.0f : 0.4f);
-        manipButton.setToggleState (real (ids.manip) > 0.5f, dontSendNotification);
-        manipButton.setAlpha (on ? 1.0f : 0.4f);
 
         for (int i = 0; i < kNumControls; ++i)
         {
@@ -234,34 +214,30 @@ public:
         }
     }
 
+    void paint (Graphics& g) override
+    {
+        sobre::write (g, title, 90.0f, kMiddle - 4.0f, sobre::text (17.0f), sobre::ink, Justification::left);
+        sobre::write (g, caption, 90.0f, kMiddle + 16.0f, sobre::text (12.5f), sobre::dim, Justification::left);
+    }
+
     void resized() override
     {
-        auto area = getLocalBounds().reduced (18, 8);
+        const sobre::Sheet sheet (*this, (float) getWidth(), (float) getHeight());
 
-        auto left = area.removeFromLeft (150).withSizeKeepingCentre (150, 60);
-        auto top = left.removeFromTop (30);
-        power.setBounds (top.removeFromLeft (30));
-        top.removeFromLeft (10);
-        title.setBounds (top);
-        left.removeFromTop (6);
-        caption.setBounds (left.removeFromTop (16).withTrimmedLeft (40));
+        power.setBounds (Rectangle<int> (36, 36).withCentre ({ 60, (int) kMiddle }));
+        previous.setBounds (86, (int) kMiddle + 24, 26, 26);
+        next.setBounds (114, (int) kMiddle + 24, 26, 26);
 
-        auto right = area.removeFromRight (176).withSizeKeepingCentre (176, 98);
-        auto steps = right.removeFromTop (26).removeFromRight (56);
-        previous.setBounds (steps.removeFromLeft (26));
-        next.setBounds (steps.removeFromRight (26));
-        right.removeFromTop (8);
-        shiftButton.setBounds (right.removeFromTop (29));
-        right.removeFromTop (6);
-        manipButton.setBounds (right.removeFromTop (29));
-
-        area.reduce (8, 0);
-
-        const auto each = jmin (124, area.getWidth() / kNumControls);
-        auto knobs = area.withSizeKeepingCentre (kNumControls * each, area.getHeight());
+        // The dials share what the name and the fields at the end leave.
+        const auto left = 220.0f, right = (float) getWidth() - 184.0f;
+        const auto step = jmin (132.0f, (right - left) / (float) kNumControls);
+        auto x = left + step * 0.5f;
 
         for (auto& c : controls)
-            c.knob->setBounds (knobs.removeFromLeft (each).reduced (4, 0));
+        {
+            c.knob->place (sheet, x, kMiddle + 4.0f, 30.0f, 13.5f);
+            x += step;
+        }
     }
 
     std::function<void (int)> onStep;
@@ -273,14 +249,13 @@ public:
                  { &detune, "Detune : de combien la voix est désaccordée, en cents. Quelques cents d'un côté ou de l'autre, c'est ce qui fait un double." },
                  { &level, "Level : le volume de la voix. Pareil que glisser son point de haut en bas." },
                  { &pan, "Pan : où la voix s'entend, de gauche à droite. Pareil que glisser son point de gauche à droite." },
-                 { &shiftButton, "Pitch / formant : donne à cette voix le pitch et le formant réglés dans la colonne de gauche." },
-                 { &manipButton, "Manipulate : fait passer cette voix par les manipulations réglées dans la colonne de droite." },
                  { &previous, "La voix à gauche." },
                  { &next, "La voix à droite." } };
     }
 
 private:
     static constexpr int kNumControls = 4;
+    static constexpr float kMiddle = 90.0f;   // the line the panel is drawn about
 
     struct Control
     {
@@ -369,9 +344,8 @@ private:
     int primary = dbx::kCentreVoice;
 
     IconButton power { IconButton::Icon::power }, previous { IconButton::Icon::previous }, next { IconButton::Icon::next };
-    Label title, caption;
-    Knob delay { "DELAY" }, detune { "DETUNE" }, level { "LEVEL" }, pan { "PAN" };
-    TextButton shiftButton { "PITCH / FORMANT" }, manipButton { "MANIPULATE" };
+    String title, caption;
+    Knob delay { "Delay" }, detune { "Detune" }, level { "Level" }, pan { "Pan" };
     Control controls[kNumControls];
 };
 
@@ -410,8 +384,8 @@ void StageDisplay::resized()
 {
     auto bounds = getLocalBounds();
 
-    panel->setBounds (bounds.removeFromBottom (kPanelHeight).reduced (1));
-    plot = bounds.toFloat().withTrimmedLeft (52.0f).withTrimmedTop (14.0f).withTrimmedRight (16.0f).withTrimmedBottom (26.0f);
+    panel->setBounds (bounds.removeFromBottom (kPanelHeight));
+    plot = bounds.toFloat().withTrimmedLeft (48.0f).withTrimmedTop (20.0f).withTrimmedRight (20.0f).withTrimmedBottom (62.0f);
 }
 
 void StageDisplay::timerCallback()
@@ -504,14 +478,12 @@ float StageDisplay::panForX (float x) const
 
 float StageDisplay::yForLevel (float db) const
 {
-    const auto travel = plot.getHeight() - kInsetTop - kInsetBottom;
-    return plot.getY() + kInsetTop + (kTopDb - db) / (kTopDb - kBottomDb) * travel;
+    return plot.getY() + (kTopDb - db) / (kTopDb - kBottomDb) * plot.getHeight();
 }
 
 float StageDisplay::levelForY (float y) const
 {
-    const auto travel = plot.getHeight() - kInsetTop - kInsetBottom;
-    return kTopDb - (y - plot.getY() - kInsetTop) / travel * (kTopDb - kBottomDb);
+    return kTopDb - (y - plot.getY()) / plot.getHeight() * (kTopDb - kBottomDb);
 }
 
 Point<float> StageDisplay::voicePosition (int voice) const
@@ -523,7 +495,7 @@ Point<float> StageDisplay::voicePosition (int voice) const
 int StageDisplay::voiceAt (Point<float> position) const
 {
     int best = -1;
-    auto nearest = 17.0f;
+    auto nearest = 20.0f;
 
     for (int i = 0; i < dbx::kNumVoices; ++i)
     {
@@ -760,16 +732,20 @@ void StageDisplay::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails&
 //==============================================================================
 void StageDisplay::paintGrid (Graphics& g)
 {
-    for (const auto pan : { -100.0f, -50.0f, 0.0f, 50.0f, 100.0f })
+    // Left and right along the foot, the level down the side.
+    const std::pair<float, const char*> places[] = { { -100.0f, "L" }, { -50.0f, "50" }, { 0.0f, "C" }, { 50.0f, "50" }, { 100.0f, "R" } };
+
+    for (const auto& [pan, name] : places)
     {
-        g.setColour (Colour (0xffffd2d6).withAlpha (pan == 0.0f ? 0.16f : 0.06f));
-        g.fillRect (xForPan (pan), plot.getY(), 1.0f, plot.getHeight());
+        sobre::vline (g, xForPan (pan), plot.getY(), plot.getBottom(), sobre::grid);
+        sobre::write (g, name, xForPan (pan), plot.getBottom() + 19.0f + kPointRadius * 0.5f, sobre::mono (12.0f), sobre::dim);
     }
 
     for (auto db = kTopDb; db >= kBottomDb; db -= 6.0f)
     {
-        g.setColour (Colour (0xffffd2d6).withAlpha (db == 0.0f ? 0.2f : 0.06f));
-        g.fillRect (plot.getX(), yForLevel (db), plot.getWidth(), 1.0f);
+        sobre::hline (g, plot.getX(), plot.getRight(), yForLevel (db), db == 0.0f ? sobre::axis : sobre::grid);
+        sobre::write (g, (db > 0.0f ? "+" : "") + String (roundToInt (db)), plot.getX() - 10.0f, yForLevel (db) + 4.0f, sobre::mono (11.5f),
+                      sobre::dim, Justification::right);
     }
 }
 
@@ -784,15 +760,29 @@ void StageDisplay::paintVoices (Graphics& g)
                               || parameter ("glide") != 0.0f || parameter ("stereo") != 0.0f
                               || parameter ("spread") != 0.0f;
 
-    // A small diamond.
-    auto markAt = [] (Point<float> c)
+    // The stems first, then the points over all of them, and the voice in
+    // the panel last.
+    for (int i = 0; i < dbx::kNumVoices; ++i)
     {
-        Path p;
-        p.addQuadrilateral (c.x, c.y - 4.0f, c.x + 4.0f, c.y, c.x, c.y + 4.0f, c.x - 4.0f, c.y);
-        return p;
-    };
+        const auto on = parameter (voiceIds (i).on) > 0.5f;
+        const auto centre = voicePosition (i);
+        const auto height = jmax (0.0f, floor - centre.y - kPointRadius);
 
-    // The voice in the panel is drawn last, over the others.
+        // How loud it is set: a stem from the floor of the stage.
+        g.setColour (voiceColour (i).withAlpha (! on ? 0.15f : isSelected (i) ? 0.5f : 0.28f));
+        g.fillRect (centre.x - 1.0f, floor - height, 2.0f, height);
+
+        // How loud it is at this moment: the stem filling up.
+        if (on)
+        {
+            const auto db = Decibels::gainToDecibels (shownLevel[(size_t) i], -60.0f);
+            const auto reach = height * jlimit (0.0f, 1.0f, (db + 54.0f) / 54.0f);
+
+            g.setColour (voiceColour (i));
+            g.fillRoundedRectangle (centre.x - 2.0f, floor - reach, 4.0f, reach, 2.0f);
+        }
+    }
+
     for (int order = 0; order < dbx::kNumVoices; ++order)
     {
         const auto i = order < dbx::kNumVoices - 1 ? (order >= selected ? order + 1 : order) : selected;
@@ -802,168 +792,87 @@ void StageDisplay::paintVoices (Graphics& g)
         const auto colour = voiceColour (i);
         const auto shape = Rectangle<float> (2.0f * kPointRadius, 2.0f * kPointRadius).withCentre (centre);
 
-        // How loud it is set: a stem from the floor of the stage.
-        g.setGradientFill (ColourGradient (colour.withAlpha (on ? 0.45f : 0.18f), centre.x, centre.y,
-                                           colour.withAlpha (0.0f), centre.x, floor, false));
-        g.fillRect (centre.x - 0.75f, centre.y + kPointRadius, 1.5f, jmax (0.0f, floor - centre.y - kPointRadius));
-
-        // How loud it is at this moment: a glow that swells with the voice.
-        if (on)
+        if (isSelected (i) || i == hovered)
         {
-            const auto db = Decibels::gainToDecibels (shownLevel[(size_t) i], -60.0f);
-            const auto amount = jlimit (0.0f, 1.0f, (db + 54.0f) / 54.0f);
-
-            if (amount > 0.0f)
-            {
-                const auto reach = kPointRadius + 6.0f + 24.0f * amount;
-
-                g.setGradientFill (ColourGradient (colour.withAlpha (0.1f + 0.3f * amount), centre.x, centre.y,
-                                                   colour.withAlpha (0.0f), centre.x + reach, centre.y, true));
-                g.fillEllipse (Rectangle<float> (2.0f * reach, 2.0f * reach).withCentre (centre));
-            }
+            g.setColour (colour.withAlpha (isSelected (i) ? 0.7f : 0.35f));
+            g.drawEllipse (shape.expanded (7.0f), 1.5f);
         }
 
-        if (isSelected (i))
-        {
-            g.setColour (colour.withAlpha (0.22f));
-            g.fillEllipse (shape.expanded (6.0f));
-            g.setColour (colour.withAlpha (0.8f));
-            g.drawEllipse (shape.expanded (4.0f), 1.2f);
-        }
-        else if (i == hovered)
-        {
-            g.setColour (colour.withAlpha (0.2f));
-            g.fillEllipse (shape.expanded (5.0f));
-        }
+        // Switched off, the ring stays where it was, empty.
+        g.setColour (on ? colour : sobre::ground);
+        g.fillEllipse (shape);
 
-        g.setColour (Colour (0xff120607));
-        g.fillEllipse (shape.expanded (1.5f));
-
-        if (on)
+        if (! on)
         {
-            g.setColour (colour);
-            g.fillEllipse (shape);
-            g.setColour (Colours::white.withAlpha (0.85f));
-            g.drawEllipse (shape, 1.2f);
-        }
-        else
-        {
-            // Switched off: the ring stays where it was, empty.
             g.setColour (colour.withAlpha (0.6f));
-            g.drawEllipse (shape, 1.4f);
+            g.drawEllipse (shape.reduced (0.8f), 1.6f);
         }
 
-        // Its name over it.
-        const auto tag = Rectangle<float> (26.0f, 15.0f).withCentre ({ centre.x, centre.y - kPointRadius - 15.0f });
+        sobre::write (g, voiceTag (i), centre.x, centre.y + 4.2f, sobre::text (i == 0 || i == dbx::kNumVoices - 1 ? 11.0f : 12.5f),
+                      on ? Colour (0xff111111) : colour.withAlpha (0.7f));
 
-        g.setColour (Colour (0xcc120607));
-        g.fillRoundedRectangle (tag, 4.0f);
-        g.setColour (colour.withAlpha (on ? 1.0f : 0.6f));
-        g.setFont (monoFont (10.5f).boldened());
-        g.drawText (voiceTag (i), tag, Justification::centred, false);
-
-        // And under it what the stage does not show: how late and how far
-        // out of tune, then the pitch and the formant when they are for it.
-        const auto alpha = on ? 0.85f : 0.4f;
-        auto text = Rectangle<float> (124.0f, 12.0f).withCentre ({ centre.x, centre.y + kPointRadius + 13.0f });
-
-        // A voice at the edge of the stage still has all of its numbers on it.
-        text.setX (jlimit (plot.getX() + 2.0f, plot.getRight() - text.getWidth() - 2.0f, text.getX()));
-
-        const auto& state = processor.apvts;
-
-        g.setFont (monoFont (10.0f));
-        g.setColour (mist.withAlpha (alpha));
-        g.drawText (state.getParameter (ids.delay)->getCurrentValueAsText() + "  "
-                        + state.getParameter (ids.detune)->getCurrentValueAsText(),
-                    text, Justification::centred, false);
-
-        if (parameter (ids.shift) > 0.5f && (pitch != 0.0f || formant != 0.0f))
-        {
-            StringArray parts;
-
-            if (pitch != 0.0f)
-                parts.add ("P " + signedText (pitch));
-
-            if (formant != 0.0f)
-                parts.add ("F " + signedText (formant));
-
-            g.setColour (emberLit.withAlpha (on ? 1.0f : 0.5f));
-            g.drawText (parts.joinIntoString ("  "), text.translated (0.0f, 12.0f), Justification::centred, false);
-        }
-
-        // A voice that is being manipulated wears a mark beside its name.
+        // A voice that is being manipulated wears a mark over its shoulder.
         if (manipulating && parameter (ids.manip) > 0.5f)
         {
-            g.setColour (emberLit.withAlpha (on ? 1.0f : 0.5f));
-            g.fillPath (markAt ({ tag.getRight() + 7.0f, tag.getCentreY() }));
+            const Point<float> c { centre.x + kPointRadius + 1.0f, centre.y - kPointRadius - 1.0f };
+            Path mark;
+            mark.addQuadrilateral (c.x, c.y - 4.5f, c.x + 4.5f, c.y, c.x, c.y + 4.5f, c.x - 4.5f, c.y);
+            g.setColour (sobre::accent().withAlpha (on ? 1.0f : 0.5f));
+            g.fillPath (mark);
+        }
+
+        // Beside it what the stage does not show: how late, how far out of
+        // tune, then the pitch and the formant when they are for it.
+        const auto& state = processor.apvts;
+        StringArray lines { state.getParameter (ids.delay)->getCurrentValueAsText(), state.getParameter (ids.detune)->getCurrentValueAsText() };
+
+        if (parameter (ids.shift) > 0.5f)
+        {
+            if (std::abs (pitch) > 0.005f)
+                lines.add ("P " + signedText (pitch));
+
+            if (std::abs (formant) > 0.005f)
+                lines.add ("F " + signedText (formant));
+        }
+
+        auto y = jmin (centre.y - 1.0f, floor - 6.0f - 17.0f * (float) (lines.size() - 1));
+
+        for (int n = 0; n < lines.size(); ++n, y += 17.0f)
+        {
+            const auto shade = (n == 0 ? sobre::ink : n == 1 ? sobre::dim : sobre::data()).withMultipliedAlpha (on ? 1.0f : 0.5f);
+            const auto x = centre.x + kPointRadius + 14.0f;
+
+            // Kept clear of whatever passes behind.
+            GlyphArrangement glyphs;
+            glyphs.addLineOfText (sobre::mono (12.5f), lines[n], x, y);
+            Path outline;
+            glyphs.createPath (outline);
+            g.setColour (sobre::ground);
+            g.strokePath (outline, PathStrokeType (5.0f, PathStrokeType::curved, PathStrokeType::rounded));
+            sobre::write (g, lines[n], x, y, sobre::mono (12.5f), shade, Justification::left);
         }
     }
 }
 
 void StageDisplay::paint (Graphics& g)
 {
-    const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
+    paintGrid (g);
+    paintVoices (g);
 
-    // posé sur le fond, sans cadre
-
+    if (framing)
     {
-        Graphics::ScopedSaveState clip (g);
-        g.reduceClipRegion (plot.toNearestInt());
-
-        g.setColour (Colour (0x40000000));
-        g.fillRect (plot);
-
-        paintGrid (g);
-
-        // The gestures, along the foot.
-        g.setColour (haze.withAlpha (0.45f));
-        g.setFont (capsFont (8.5f));
-        g.drawText (CharPointer_UTF8 ("DRAG: PAN / LEVEL   \xc2\xb7   WHEEL: DETUNE   \xc2\xb7   DOUBLE-CLICK: ON / OFF   \xc2\xb7   "
-                                      "RIGHT-CLICK: RESET   \xc2\xb7   CTRL / SHIFT OR A FRAME: SEVERAL"),
-                    plot.reduced (10.0f, 6.0f), Justification::bottomLeft, false);
-
-        paintVoices (g);
-
-        if (framing)
-        {
-            g.setColour (ember.withAlpha (0.12f));
-            g.fillRect (frame);
-            g.setColour (emberLit.withAlpha (0.75f));
-            g.drawRect (frame, 1.0f);
-        }
+        g.setColour (sobre::accent().withAlpha (0.12f));
+        g.fillRect (frame);
+        g.setColour (sobre::accent());
+        g.drawRect (frame, 1.0f);
     }
 
-    g.setColour (Colour (0x33ffd2d6));
-    g.drawRect (plot.expanded (0.5f), 1.0f);
+    // The gestures, under the stage.
+    sobre::write (g, "Drag to move     Wheel to detune     Double-click to mute     Right-click to reset     Shift-click for several",
+                  plot.getCentreX(), plot.getBottom() + 50.0f, sobre::text (12.5f), sobre::dim);
 
     // The rule between the stage and the panel under it.
-    const auto foot = bounds.withTop (bounds.getBottom() - (float) kPanelHeight);
-
-    g.setColour (line);
-    g.fillRect (foot.getX() + 14.0f, foot.getY(), foot.getWidth() - 28.0f, 1.0f);
-
-    // Left and right along the foot of the plot.
-    g.setFont (monoFont (10.0f));
-    g.setColour (haze);
-
-    const std::pair<float, const char*> places[] = { { -100.0f, "L" }, { -50.0f, "50" }, { 0.0f, "C" },
-                                                     { 50.0f, "50" }, { 100.0f, "R" } };
-
-    for (const auto& place : places)
-        g.drawText (place.second, Rectangle<float> (44.0f, 14.0f).withCentre ({ xForPan (place.first), plot.getBottom() + 12.0f }),
-                    Justification::centred, false);
-
-    // The level, down the side.
-    for (auto db = kTopDb; db >= kBottomDb; db -= 6.0f)
-    {
-        const auto value = roundToInt (db);
-
-        g.setColour (mist.withAlpha (value == 0 ? 0.8f : 0.55f));
-        g.drawText (value == 0 ? String ("0 dB") : (value > 0 ? "+" : "") + String (value),
-                    Rectangle<float> (0.0f, yForLevel (db) - 7.0f, plot.getX() - 7.0f, 14.0f),
-                    Justification::centredRight, false);
-    }
+    sobre::hline (g, 8.0f, (float) getWidth() - 6.0f, (float) (getHeight() - kPanelHeight) + 6.0f);
 }
 
 } // namespace onirique

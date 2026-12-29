@@ -16,66 +16,8 @@ namespace
         return laf;
     }
 
-    constexpr int kTitleLeft = 72;
-    constexpr int kColumnWidth = 244;
-    constexpr int kSideWidth = 310;     // the column on the right, three dials across
-    constexpr int kFootHeight = 54;
-    constexpr int kEqHeight = 170;
-
-    Font titleFont (bool heavy)
-    {
-        return displayFont (23.0f, heavy).withExtraKerningFactor (0.09f);
-    }
-
-    /** A four-pointed star, as on the Onirique sigil. */
-    Path star (Point<float> centre, float radius)
-    {
-        Path p;
-        const auto waist = radius * 0.16f;
-
-        p.startNewSubPath (centre.x, centre.y - radius);
-        p.lineTo (centre.x + waist, centre.y - waist);
-        p.lineTo (centre.x + radius, centre.y);
-        p.lineTo (centre.x + waist, centre.y + waist);
-        p.lineTo (centre.x, centre.y + radius);
-        p.lineTo (centre.x - waist, centre.y + waist);
-        p.lineTo (centre.x - radius, centre.y);
-        p.lineTo (centre.x - waist, centre.y - waist);
-        p.closeSubPath();
-        return p;
-    }
-
-    constexpr int kLogoWidth = 44;
-    constexpr int kLogoMargin = 8;   // room for the glow around it
-
-    Image makeLogo()
-    {
-        const auto sigil = ImageCache::getFromMemory (BinaryData::sigil_png, BinaryData::sigil_pngSize);
-
-        if (! sigil.isValid())
-            return {};
-
-        const auto width = 2 * kLogoWidth;
-        const auto height = width * sigil.getHeight() / sigil.getWidth();
-        const auto margin = 2 * kLogoMargin;
-
-        Image padded (Image::ARGB, width + 2 * margin, height + 2 * margin, true);
-
-        {
-            Graphics g (padded);
-            g.setImageResamplingQuality (Graphics::highResamplingQuality);
-            g.drawImage (sigil, Rectangle<int> (margin, margin, width, height).toFloat());
-        }
-
-        Image result (Image::ARGB, padded.getWidth(), padded.getHeight(), true);
-        Graphics g (result);
-
-        GlowEffect glow;
-        glow.setGlowProperties (7.0f, ember.withAlpha (0.8f));
-        glow.applyEffect (padded, g, 1.0f, 1.0f);
-
-        return result;
-    }
+    constexpr float kColumn = 256.0f;                     // la colonne de gauche
+    constexpr float kSideShut = 60.0f, kSideOpen = 310.0f; // Manipulate, repliée et ouverte
 }
 
 DoubleBoxEditor::DoubleBoxEditor (DoubleBoxProcessor& p)
@@ -86,7 +28,6 @@ DoubleBoxEditor::DoubleBoxEditor (DoubleBoxProcessor& p)
       eq (p)
 {
     setLookAndFeel (&sharedLookAndFeel());
-    logo = makeLogo();
 
     auto& state = processor.apvts;
 
@@ -151,9 +92,6 @@ DoubleBoxEditor::DoubleBoxEditor (DoubleBoxProcessor& p)
         addAndMakeVisible (*knob);
     }
 
-    pitch.setEnds ("-12", "+12");
-    formant.setEnds ("-12", "+12");
-
     // The voices the pitch and the formant are for, one button each, laid
     // out as the voices are: from the far left to the far right.
     for (int i = 0; i < dbx::kNumVoices; ++i)
@@ -161,7 +99,7 @@ DoubleBoxEditor::DoubleBoxEditor (DoubleBoxProcessor& p)
         auto& button = applyButtons[i];
 
         button.setButtonText (voiceTag (i));
-        button.getProperties().set ("plain", true);
+        button.colour = StageDisplay::voiceColour (i);
         button.setClickingTogglesState (true);
         buttonAttachments.push_back (std::make_unique<ButtonAttachment> (state, voiceIds (i).shift, button));
         addAndMakeVisible (button);
@@ -170,7 +108,7 @@ DoubleBoxEditor::DoubleBoxEditor (DoubleBoxProcessor& p)
         auto& manip = manipButtons[i];
 
         manip.setButtonText (voiceTag (i));
-        manip.getProperties().set ("plain", true);
+        manip.colour = StageDisplay::voiceColour (i);
         manip.setClickingTogglesState (true);
         buttonAttachments.push_back (std::make_unique<ButtonAttachment> (state, voiceIds (i).manip, manip));
         addAndMakeVisible (manip);
@@ -185,6 +123,16 @@ DoubleBoxEditor::DoubleBoxEditor (DoubleBoxProcessor& p)
         buttonAttachments.push_back (std::make_unique<ButtonAttachment> (state, id, *button));
         addAndMakeVisible (*button);
     }
+
+    // The manipulations are folded away until they are used.
+    sideTab.onClick = [this]
+    {
+        sideTab.open = ! sideTab.open;
+        resized();
+        repaint();
+    };
+    sideTab.open = isManipulating();
+    addAndMakeVisible (sideTab);
 
     // All and doubles are the two halves of one switch.
     eqTargetAttachment = std::make_unique<ParameterAttachment> (*state.getParameter ("eq_target"), [this] (float value)
@@ -231,6 +179,7 @@ DoubleBoxEditor::DoubleBoxEditor (DoubleBoxProcessor& p)
     describe ({ &doubles }, "Doubles : le niveau des quatre doubles ensemble.");
     describe ({ &width }, "Width : l'écart entre les voix. À 0, elles sont toutes au centre.");
     describe ({ &output }, "Out : le niveau de tout ce qui sort.");
+    describe ({ &sideTab }, "Manipulate : ouvre ou replie les réglages qui transforment les voix choisies.");
     describe ({ &harmonics }, "Harmonics : fait glisser les harmoniques de la voix vers l'aigu ou vers le grave sans changer sa hauteur. Le timbre devient métallique, creux ou nasal.");
     describe ({ &fm }, "FM : chaque cycle de la voix est lu avec une oscillation à sa propre hauteur. Ça ajoute du grain, puis un côté robot, sans changer la note.");
     describe ({ &alternator }, "Alternator : un cycle sur deux est baissé, puis retourné. À fond, la voix sonne une octave plus bas, creuse.");
@@ -249,9 +198,9 @@ DoubleBoxEditor::DoubleBoxEditor (DoubleBoxProcessor& p)
     addChildComponent (hoverTip);
 
     setResizable (true, true);
-    setResizeLimits (1350, 640, 2300, 1250);
+    setResizeLimits (1160, 580, 2300, 1250);
     // taille d'ouverture : la règle commune des plugins ONIRIQUE (ui/OniriqueWindowSize.h)
-    const auto opening = onirique::window::openingSize ({}, "ONIRIQUE DOUBLEBOX", { 1490, 720 }, { 1350, 640 }, { 2300, 1250 });
+    const auto opening = onirique::window::openingSize ({}, "ONIRIQUE DOUBLEBOX", { 1440, 720 }, { 1160, 580 }, { 2300, 1250 });
     setSize (opening.x, opening.y);
 
     timerCallback();
@@ -265,6 +214,7 @@ DoubleBoxEditor::DoubleBoxEditor (DoubleBoxProcessor& p)
     // The licence pill and the activation page, over everything else.
     licenseOverlay = std::make_unique<license::Overlay> ("ONIRIQUE DOUBLEBOX", processor.license);
     addAndMakeVisible (*licenseOverlay);
+    bar.setLicenceAction ([this] { licenseOverlay->openPage(); });
     resized();
 
     startTimerHz (30);
@@ -342,8 +292,6 @@ void DoubleBoxEditor::timerCallback()
     {
         // les menus, champs et boutons reprennent la nouvelle couleur tout de suite
         if (auto* lf = dynamic_cast<onirique::theme::OniriqueLookAndFeel*> (&getLookAndFeel())) { lf->applyColours(); sendLookAndFeelChange(); }
-        daBackdrop = {};
-        daBackdrop = {};
         std::function<void (juce::Component&)> all = [&all] (juce::Component& k) { k.repaint(); for (auto* ch : k.getChildren()) all (*ch); };
         all (*this);
     }
@@ -377,6 +325,12 @@ void DoubleBoxEditor::timerCallback()
 
     // The rate is that of a wander there may be none of.
     rate.setAlpha (drift.slider.getValue() > 0.0 ? 1.0f : 0.4f);
+
+    if (const auto active = isManipulating(); active != sideTab.active)
+    {
+        sideTab.active = active;
+        sideTab.repaint();
+    }
 
     eq.repaint();
     updateHoverTip();
@@ -444,250 +398,145 @@ void DoubleBoxEditor::updateHoverTip()
     hoverTip.repaint();
 }
 
-int DoubleBoxEditor::titleRight() const
+bool DoubleBoxEditor::isManipulating() const
 {
-    return kTitleLeft
-           + roundToInt (GlyphArrangement::getStringWidth (titleFont (true), "ONIRIQUE")
-                         + GlyphArrangement::getStringWidth (titleFont (false), "DOUBLEBOX"))
-           + 12;
+    for (const auto* id : { "harm", "fm", "alt", "smear", "octave", "glide", "stereo", "spread" })
+        if (std::abs (processor.apvts.getRawParameterValue (id)->load()) > 0.005f)
+            return true;
+
+    return std::abs (processor.apvts.getRawParameterValue ("ratio")->load() - 100.0f) > 0.005f;
 }
 
-void DoubleBoxEditor::paintHeader (Graphics& g, Rectangle<int> header)
+void DoubleBoxEditor::SideTab::paintButton (Graphics& g, bool over, bool)
 {
-    const auto area = header.toFloat();
-    const auto seconds = (Time::getMillisecondCounterHiRes() - openedAt) * 0.001;
+    const auto r = getLocalBounds().toFloat();
+    const auto colour = over ? Colours::white : sobre::ink;
+    const auto cx = open ? r.getRight() - 28.0f : r.getCentreX() + 3.0f, k = open ? -1.0f : 1.0f;
 
-    // The crimson of the range: darkest at the sigil, brightest behind the
-    // name, and falling away again to the right and towards the foot.
-    ColourGradient ground (onirique::look::tint (0xff2c060b), 0.0f, 0.0f, onirique::look::tint (0xff3b080e), area.getRight(), 0.0f, false);
-    ground.addColour (0.32, onirique::look::tint (0xff7a0e1c));
-    ground.addColour (0.7, onirique::look::tint (0xff5a0a14));
-    g.setGradientFill (ground);
-    g.fillRect (area);
+    Path arrow;
+    arrow.startNewSubPath (cx + 3.0f * k, 28.0f);
+    arrow.lineTo (cx - 3.0f * k, 34.0f);
+    arrow.lineTo (cx + 3.0f * k, 40.0f);
+    g.setColour (colour);
+    g.strokePath (arrow, PathStrokeType (1.8f, PathStrokeType::curved, PathStrokeType::rounded));
 
-    g.setGradientFill (ColourGradient (Colours::transparentBlack, 0.0f, area.getY(),
-                                       Colour (0x73000000), 0.0f, area.getBottom(), false));
-    g.fillRect (area);
+    const auto state = active ? "on" : "off";
+    const auto stateColour = active ? sobre::accent() : sobre::dim;
 
-    if (logo.isValid())
+    if (open)
     {
-        const auto logoWidth = (float) logo.getWidth() * 0.5f;
-        const auto logoHeight = (float) logo.getHeight() * 0.5f;
-
-        g.drawImage (logo, { 16.0f - (float) kLogoMargin, area.getCentreY() - logoHeight * 0.5f, logoWidth, logoHeight });
+        sobre::write (g, "Manipulate", 20.0f, 39.0f, sobre::text (15.0f), colour, Justification::left);
+        sobre::write (g, state, 104.0f, 39.0f, sobre::text (13.0f), stateColour, Justification::left);
+        return;
     }
 
-    // The name: the house in white, the product in a paler weight beside it.
-    const auto nameWidth = GlyphArrangement::getStringWidth (titleFont (true), "ONIRIQUE");
-
-    g.setColour (Colours::white);
-    g.setFont (titleFont (true));
-    g.drawText ("ONIRIQUE", area.withTrimmedLeft ((float) kTitleLeft).withWidth (nameWidth + 4.0f),
-                Justification::centredLeft, false);
-
-    g.setColour (Colour (0xffe3b5ba));
-    g.setFont (titleFont (false));
-    g.drawText ("DOUBLEBOX", area.withTrimmedLeft ((float) kTitleLeft + nameWidth + 10.0f).withWidth (280.0f),
-                Justification::centredLeft, false);
-
-    // Stars beside it, each breathing at its own pace.
-    struct Spark { float x, y, radius, rate, offset; };
-    static const Spark sparks[] = { { 10.0f, 17.0f, 5.5f, 0.9f, 0.0f },  { 27.0f, 11.0f, 3.0f, 1.3f, 1.7f },
-                                    { 38.0f, 24.0f, 4.0f, 0.7f, 3.1f },  { 18.0f, 42.0f, 4.5f, 1.1f, 4.4f },
-                                    { 34.0f, 48.0f, 2.5f, 1.6f, 2.3f },  { 46.0f, 38.0f, 2.0f, 1.0f, 5.2f } };
-
-    const auto sparkLeft = (float) titleRight();
-
-    for (const auto& s : sparks)
-    {
-        const auto glow = 0.5f + 0.5f * (float) std::sin (seconds * s.rate * 2.0 + s.offset);
-
-        g.setColour (Colours::white.withAlpha (0.25f + 0.65f * glow));
-        g.fillPath (star ({ sparkLeft + s.x, area.getY() + s.y }, s.radius * (0.8f + 0.2f * glow)));
-    }
-
-    // The foot of the header: a faint rule, and a streak of light that runs
-    // along it from left to right and comes round again.
-    const auto footY = area.getBottom() - 2.0f;
-
-    g.setColour (Colour (0x30ffd2d6));
-    g.fillRect (0.0f, footY, area.getWidth(), 1.0f);
-
-    const auto length = jmax (160.0f, area.getWidth() * 0.22f);
-    const auto cycle = 3.6;
-    const auto travelled = (float) (std::fmod (seconds, cycle) / cycle);
-    const auto head = -40.0f + travelled * (area.getWidth() + length + 80.0f);
-    const auto tail = head - length;
-
-    // Bright at the head, trailing off behind it, with a halo around the lot.
-    ColourGradient halo (Colours::transparentBlack, tail, 0.0f, Colours::transparentBlack, head + 14.0f, 0.0f, false);
-    halo.addColour (0.82, ember.withAlpha (0.55f));
-    g.setGradientFill (halo);
-    g.fillRect (tail, footY - 3.0f, length + 14.0f, 7.0f);
-
-    ColourGradient streak (Colours::transparentWhite, tail, 0.0f, Colours::transparentWhite, head + 6.0f, 0.0f, false);
-    streak.addColour (0.55, emberLit.withAlpha (0.9f));
-    streak.addColour (0.93, Colours::white);
-    g.setGradientFill (streak);
-    g.fillRoundedRectangle (tail, footY - 0.5f, length + 6.0f, 2.0f, 1.0f);
+    Graphics::ScopedSaveState saved (g);
+    g.addTransform (AffineTransform::rotation (-MathConstants<float>::halfPi).translated (r.getCentreX() + 5.0f, r.getCentreY() + 50.0f));
+    sobre::write (g, "Manipulate", 0.0f, 0.0f, sobre::text (15.0f), colour, Justification::left);
+    sobre::write (g, state, 84.0f, 0.0f, sobre::text (13.0f), stateColour, Justification::left);
 }
 
 void DoubleBoxEditor::paint (Graphics& g)
 {
-    if (daBackdrop.getWidth() != getWidth() || daBackdrop.getHeight() != getHeight())
-        daBackdrop = onirique::da::backdrop (getWidth(), getHeight(), (float) getWidth() / 1100.0f);
-    g.drawImageAt (daBackdrop, 0, 0);
+    sobre::backdrop (g, getLocalBounds().toFloat());
 
+    const sobre::Sheet sheet (*this, kSheetWidth, kSheetHeight);
+    Graphics::ScopedSaveState state (g);
+    g.addTransform (sheet.transform());
 
-    // The column's ground, a shade redder than the rest.
-    auto body = getLocalBounds().withTop (headerHeight());
-    const auto column = body.removeFromLeft (kColumnWidth);
+    const auto dy = sheet.dy();
+    const auto side = sheet.width - (sideTab.open ? kSideOpen : kSideShut);
 
-    // posé sur le fond : seul un trait sépare la colonne
-    g.setColour (line);
-    g.drawVerticalLine (column.getRight(), (float) column.getY(), (float) column.getBottom());
+    // The column: what is done to the chosen voices, how the doubles move,
+    // and the EQ.
+    sobre::vline (g, kColumn, 52.0f, sheet.height);
+    sobre::write (g, "Pitch and formant", 24.0f, 86.0f, sobre::text (14.0f), sobre::dim, Justification::left);
+    sobre::write (g, "Applies to", 24.0f, 256.0f, sobre::text (13.0f), sobre::dim, Justification::left);
+    sobre::hline (g, 24.0f, 234.0f, 318.0f);
+    sobre::hline (g, 24.0f, 234.0f, 466.0f);
 
-    // The same ground for the column on the right.
-    const auto right = body.removeFromRight (kSideWidth);
+    // Manipulate, on the right.
+    g.setColour (onirique::look::tint (0xff141114));
+    g.fillRect (side, 52.0f, sheet.width - side, sheet.height - 52.0f);
+    sobre::vline (g, side, 52.0f, sheet.height);
 
-    g.setColour (line);
-    g.drawVerticalLine (right.getX(), (float) right.getY(), (float) right.getBottom());
+    if (sideTab.open)
+    {
+        sobre::hline (g, side + 20.0f, sheet.width - 20.0f, 492.0f);
+        sobre::write (g, "Dry / wet", side + 124.0f, 534.0f, sobre::text (13.0f), sobre::dim, Justification::left);
+        sobre::write (g, "Applies to", side + 20.0f, 586.0f, sobre::text (13.0f), sobre::dim, Justification::left);
+    }
 
-    // A rule between the three families of the column: what is done to the
-    // chosen voices, how the doubles move, and the EQ.
-    for (const auto& rule : { driftRule, eqRule })
-        g.fillRect (rule);
+    // The foot of the stage, beside the voice in hand.
+    const std::pair<const char*, float> names[] = { { "Doubles", 562.0f }, { "Width", 602.0f }, { "Output", 642.0f } };
 
-    g.setColour (haze);
-    g.setFont (capsFont (9.5f).withExtraKerningFactor (0.3f));
-    g.drawText ("PITCH / FORMANT", shiftHeading, Justification::centred, false);
-    g.drawText ("APPLY TO", applyHeading, Justification::centred, false);
-    g.drawText ("MANIPULATE", manipHeading, Justification::centred, false);
-    g.drawText ("APPLY TO", manipApplyHeading, Justification::centred, false);
-
-    // And between the two families of the foot.
-    g.setColour (line);
-    g.fillRect ((float) output.getX() - 14.0f, (float) output.getY() + 3.0f, 1.0f, (float) output.getHeight() - 6.0f);
+    for (const auto& [name, y] : names)
+        sobre::write (g, name, side - 176.0f, y + dy, sobre::text (13.0f), sobre::dim, Justification::left);
 }
 
 void DoubleBoxEditor::resized()
 {
-    auto bounds = getLocalBounds();
-    bounds.removeFromTop (headerHeight());
+    const sobre::Sheet sheet (*this, kSheetWidth, kSheetHeight);
 
-    // la barre « Nuit » en haut, la pastille de licence à sa place dans la barre
-    const float barScale = (float) getWidth() / (float) kBarUnits;
+    // la barre en haut, la pastille de licence à sa place dans la barre
     bar.setPillWidth (licenseOverlay != nullptr ? licenseOverlay->pillWidth() : 0);
-    bar.place (barScale, getLocalBounds());
+    bar.place (sheet.scale, getLocalBounds());
     if (licenseOverlay != nullptr)
-        licenseOverlay->fit (getLocalBounds(), barScale, bar.getPillArea(), Justification::centredRight);
+        licenseOverlay->fit (getLocalBounds(), sheet.scale, bar.getPillArea(), Justification::centredRight);
 
     // The browser lies over everything under the header.
-    browser.setBounds (getLocalBounds().withTrimmedTop (headerHeight()).reduced (14, 12));
+    browser.setBounds (getLocalBounds().withTrimmedTop (roundToInt (52.0f * sheet.scale)).reduced (14, 12));
 
-    auto column = bounds.removeFromLeft (kColumnWidth).reduced (14, 16);
+    const auto dy = sheet.dy();
+    const auto side = sheet.width - (sideTab.open ? kSideOpen : kSideShut);
 
-    // From the foot of the column up: the EQ keeps its size, small, and what
-    // is above it shares the rest.
-    eq.setBounds (column.removeFromBottom (jmin (kEqHeight, column.getHeight() / 3)));
-    column.removeFromBottom (8);
-
-    auto eqRow = column.removeFromBottom (28);
-    eqButton.setBounds (eqRow.removeFromLeft (62));
-    eqRow.removeFromLeft (8);
-    eqDoublesButton.setBounds (eqRow.removeFromRight (84));
-    eqRow.removeFromRight (4);
-    eqAllButton.setBounds (eqRow);
-
-    column.removeFromBottom (12);
-    eqRule = column.removeFromBottom (1).reduced (8, 0);
-
-    shiftHeading = column.removeFromTop (14);
-    column.removeFromTop (4);
-
-    // What is left goes to the two rows of knobs, the upper one the larger.
-    const auto fixed = 10 + 13 + 5 + 26 + 14 + 1 + 10 + 10;
-    const auto knobs = jmax (160, column.getHeight() - fixed);
-    const auto upperHeight = jlimit (96, 150, knobs * 11 / 20);
-    const auto lowerHeight = jlimit (84, 124, knobs - upperHeight);
-
-    auto upper = column.removeFromTop (upperHeight);
-    pitch.setBounds (upper.removeFromLeft (upper.getWidth() / 2));
-    formant.setBounds (upper);
-    column.removeFromTop (10);
-
-    applyHeading = column.removeFromTop (13);
-    column.removeFromTop (5);
-
-    auto apply = column.removeFromTop (26);
-    const auto each = (apply.getWidth() - 4 * 4) / dbx::kNumVoices;
-
-    for (auto& button : applyButtons)
+    auto chips = [&sheet] (auto& buttons, float x, float y, float width)
     {
-        button.setBounds (apply.removeFromLeft (each));
-        apply.removeFromLeft (4);
-    }
+        const auto each = (width - 24.0f) / (float) dbx::kNumVoices;
 
-    column.removeFromTop (14);
-    driftRule = column.removeFromTop (1).reduced (8, 0);
-    column.removeFromTop (10);
+        for (int i = 0; i < dbx::kNumVoices; ++i)
+            sheet.put (buttons[i], x + (float) i * (each + 6.0f), y, each, 28.0f);
+    };
 
-    auto lower = column.removeFromTop (lowerHeight);
-    drift.setBounds (lower.removeFromLeft (lower.getWidth() / 2));
-    rate.setBounds (lower);
+    // The column.
+    pitch.place (sheet, 78.0f, 166.0f, 32.0f, 13.5f);
+    formant.place (sheet, 180.0f, 166.0f, 32.0f, 13.5f);
+    chips (applyButtons, 24.0f, 266.0f, 210.0f);
+    drift.place (sheet, 78.0f, 396.0f, 25.0f);
+    rate.place (sheet, 180.0f, 396.0f, 25.0f);
+    sheet.put (eqButton, 24.0f, 484.0f, 44.0f, 30.0f);
+    sheet.put (eqAllButton, 78.0f, 484.0f, 76.0f, 30.0f);
+    sheet.put (eqDoublesButton, 158.0f, 484.0f, 76.0f, 30.0f);
+    sheet.put (eq, 14.0f, 520.0f, 230.0f, 166.0f + dy);
 
-    // The column on the right: two rows of dials, then the voices they are
-    // for, as on the left.
-    auto side = bounds.removeFromRight (kSideWidth).reduced (14, 16);
+    // The stage and the voice in hand, between the two.
+    sheet.put (stage, kColumn + 12.0f, 64.0f, side - kColumn - 24.0f, sheet.height - 72.0f);
+    sheet.put (doubles, side - 104.0f, 543.0f + dy, 86.0f, 30.0f);
+    sheet.put (width, side - 104.0f, 583.0f + dy, 86.0f, 30.0f);
+    sheet.put (output, side - 104.0f, 623.0f + dy, 86.0f, 30.0f);
 
-    manipHeading = side.removeFromTop (14);
-    side.removeFromTop (4);
+    // Manipulate: what is done to the sound of a voice, how it follows the
+    // one it copies, and where it is put.
+    sheet.put (sideTab, side, 52.0f, sheet.width - side, sideTab.open ? 62.0f : sheet.height - 52.0f);
 
-    // Three rows of three: what is done to the sound of a voice, how it
-    // follows the one it copies, and where it is put.
     Knob* const dials[3][3] = { { &harmonics, &fm, &alternator }, { &ratio, &octave, &glide }, { &smear, &stereo, &spread } };
-    const auto dialHeight = jlimit (92, 124, (side.getHeight() - 14 - 30 - 12 - 13 - 5 - 26 - 3 * 8) / 3);
 
-    for (const auto& three : dials)
-    {
-        auto strip = side.removeFromTop (dialHeight);
-        const auto third = strip.getWidth() / 3;
+    for (int row = 0; row < 3; ++row)
+        for (int column = 0; column < 3; ++column)
+        {
+            dials[row][column]->setVisible (sideTab.open);
+            dials[row][column]->place (sheet, side + 60.0f + 95.0f * (float) column, 178.0f + 120.0f * (float) row, 22.0f);
+        }
 
-        three[0]->setBounds (strip.removeFromLeft (third));
-        three[1]->setBounds (strip.removeFromLeft (third));
-        three[2]->setBounds (strip);
-        side.removeFromTop (8);
-    }
-
-    side.removeFromTop (6);
-
-    auto last = side.removeFromTop (30);
-    snapButton.setBounds (last.removeFromLeft (84).withSizeKeepingCentre (84, 28));
-    wet.setBounds (last.removeFromRight (150));
-    side.removeFromTop (12);
-
-    manipApplyHeading = side.removeFromTop (13);
-    side.removeFromTop (5);
-
-    auto manipRow = side.removeFromTop (26);
-    const auto manipEach = (manipRow.getWidth() - 4 * 4) / dbx::kNumVoices;
+    for (auto* c : std::initializer_list<Component*> { &snapButton, &wet })
+        c->setVisible (sideTab.open);
 
     for (auto& button : manipButtons)
-    {
-        button.setBounds (manipRow.removeFromLeft (manipEach));
-        manipRow.removeFromLeft (4);
-    }
+        button.setVisible (sideTab.open);
 
-    auto foot = bounds.removeFromBottom (kFootHeight).reduced (14, 0).withTrimmedBottom (12);
-
-    // From the left: how much of the doubles and how far apart; from the
-    // right: what comes out.
-    doubles.setBounds (foot.removeFromLeft (136));
-    foot.removeFromLeft (16);
-    width.setBounds (foot.removeFromLeft (116));
-    output.setBounds (foot.removeFromRight (100));
-
-    stage.setBounds (bounds.reduced (14, 12));
+    sheet.put (snapButton, side + 20.0f, 514.0f, 84.0f, 30.0f);
+    sheet.put (wet, side + 200.0f, 514.0f, 90.0f, 30.0f);
+    chips (manipButtons, side + 20.0f, 596.0f, 270.0f);
 }
 
 } // namespace onirique

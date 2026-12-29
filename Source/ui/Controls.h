@@ -3,6 +3,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "OniriqueSobre.h"
 #include "Theme.h"
 
 namespace onirique
@@ -18,73 +19,30 @@ public:
     {
         slider.setSliderStyle (Slider::RotaryVerticalDrag);
         slider.setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
-        slider.onValueChange = [this] { refresh(); };
+        slider.onValueChange = [this] { updateText(); };
         addAndMakeVisible (slider);
-
-        name.setText (title, dontSendNotification);
-        name.setJustificationType (Justification::centred);
-        name.setColour (Label::textColourId, theme::mist);
-        name.setInterceptsMouseClicks (false, false);
-        addAndMakeVisible (name);
 
         value.getProperties().set ("pill", true);
         value.setJustificationType (Justification::centred);
         value.setEditable (true);
+        value.onEditorShow = [this]
+        {
+            if (auto* editor = value.getCurrentTextEditor())
+                editor->setJustification (Justification::centred);
+        };
         value.onTextChange = [this]
         {
             slider.setValue (slider.getValueFromText (value.getText()), sendNotificationSync);
-            refresh();
-        };
-        addAndMakeVisible (value);
-
-        // For the compact form, where the name is also where the value shows.
-        slider.addMouseListener (this, false);
-
-        name.onEditorShow = [this]
-        {
-            if (auto* editor = name.getCurrentTextEditor())
-            {
-                editor->setJustification (Justification::centred);
-                editor->setText (slider.getTextFromValue (slider.getValue()), false);
-                editor->selectAll();
-            }
-        };
-
-        name.onTextChange = [this]
-        {
-            if (compact && name.getText() != title)
-                slider.setValue (slider.getValueFromText (name.getText()), sendNotificationSync);
-
             updateText();
         };
-
-        name.onEditorHide = [this] { updateText(); };
+        addAndMakeVisible (value);
     }
-
-    /** No capsule: the name gives way to the value for as long as the dial
-        is under the pointer or being turned, and a double click on it lets
-        the value be typed. */
-    void setCompact (bool shouldBeCompact)
-    {
-        compact = shouldBeCompact;
-        nameBelow = nameBelow || compact;
-
-        value.setVisible (! compact);
-        name.setInterceptsMouseClicks (compact, compact);
-        name.setEditable (false, compact);
-        resized();
-        updateText();
-    }
-
-    void mouseEnter (const MouseEvent&) override { updateText(); }
-    void mouseExit (const MouseEvent&) override  { updateText(); }
-    void mouseUp (const MouseEvent&) override    { updateText(); }
 
     void attach (AudioProcessorValueTreeState& state, const String& parameterId)
     {
         attachment.reset();
         attachment = std::make_unique<AudioProcessorValueTreeState::SliderAttachment> (state, parameterId, slider);
-        refresh();
+        updateText();
     }
 
     void detach() { attachment.reset(); }
@@ -109,26 +67,27 @@ public:
 
     void updateText()
     {
-        const auto text = slider.getTextFromValue (slider.getValue());
-
-        value.setText (text, dontSendNotification);
-
-        if (compact && ! name.isBeingEdited())
-            name.setText (slider.isMouseOverOrDragging() ? text : title, dontSendNotification);
+        value.setText (sobre::sentence (slider.getTextFromValue (slider.getValue())), dontSendNotification);
     }
 
-    /** The name under the dial instead of over it. */
-    void setNameBelow (bool below) { nameBelow = below; resized(); }
+    void setTitle (const String& text)
+    {
+        if (title != text)
+        {
+            title = text;
+            repaint();
+        }
+    }
 
-    /** Takes some off the dial all round, to make it the smaller of a set. */
-    void setDialInset (int inset) { dialInset = inset; resized(); }
-
-    /** Written small at the two ends of the arc. */
+    /** Written at the two ends of the arc. */
     void setEnds (const String& low, const String& high)
     {
-        slider.getProperties().set ("low", low);
-        slider.getProperties().set ("high", high);
+        lowEnd = low;
+        highEnd = high;
+        repaint();
     }
+
+    void setTicks (int count)   { slider.getProperties().set ("ticks", count); }
 
     void setAccent (Colour colour)
     {
@@ -136,44 +95,56 @@ public:
         slider.repaint();
     }
 
-    void resized() override
+    /** The dial's middle and its radius, in the units of the drawing; the
+        name and the value find their own places from there. */
+    void place (const sobre::Sheet& sheet, float x, float y, float dialRadius, float nameSize = 0.0f)
     {
-        auto area = getLocalBounds();
+        radius = dialRadius;
+        const auto large = radius > 36.0f;
+        namePx = nameSize > 0.0f ? nameSize : (large ? 15.0f : 12.5f);
+        valuePx = large ? 16.0f : 12.5f;
 
-        if (! nameBelow)
-            name.setBounds (area.removeFromTop (15));
+        const auto half = jmax (radius * 1.55f, 40.0f) + (lowEnd.isNotEmpty() ? 50.0f : 0.0f);
+        const auto top = radius * 1.46f + 12.0f + namePx, bottom = radius * 1.3f + (large ? 20.0f : 16.0f) + 7.0f;
+        centre = { half, top };
+        sheet.put (*this, x - half, y - top, half * 2.0f, top + bottom);
 
-        if (! compact)
-            value.setBounds (area.removeFromBottom (20).withSizeKeepingCentre (jmin (92, getWidth() - 6), 20));
+        const auto dial = Rectangle<float> (3.0f * radius, 3.0f * radius).withCentre (centre);
+        slider.setBounds (dial.toNearestInt());
+        value.getProperties().set ("px", valuePx);
+        value.setBounds (Rectangle<float> (half * 2.0f, valuePx + 8.0f)
+                             .withCentre ({ half, top + bottom - 7.0f - valuePx * 0.36f }).toNearestInt());
+        value.toFront (false);
+    }
 
-        if (nameBelow)
+    void paint (Graphics& g) override
+    {
+        sobre::write (g, title, centre.x, centre.y - radius * 1.46f - 10.0f, sobre::text (namePx), sobre::ink);
+
+        if (lowEnd.isNotEmpty())
         {
-            area.removeFromBottom (2);
-            name.setBounds (area.removeFromBottom (14));
+            sobre::write (g, lowEnd, centre.x - radius * 1.08f, centre.y + radius * 1.11f, sobre::text (13.0f), sobre::dim, Justification::right);
+            sobre::write (g, highEnd, centre.x + radius * 1.08f, centre.y + radius * 1.11f, sobre::text (13.0f), sobre::dim, Justification::left);
         }
-
-        slider.setBounds (area.reduced (dialInset));
     }
 
     Slider slider;
-    Label name, value;
+    Label value;
 
 private:
-    void refresh() { updateText(); }
-
-    String title;
-    bool nameBelow = false, compact = false;
-    int dialInset = 0;
+    String title, lowEnd, highEnd;
+    Point<float> centre;
+    float radius = 20.0f, namePx = 12.5f, valuePx = 12.5f;
 
     std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment> attachment;
 };
 
-/** A value in a capsule with its name beside it, dragged up and down: the
-    controls of the foot of the window, which are set once and left. */
+/** A value in a box, dragged up and down, with its name written above it by
+    the window: for what is set once and left. */
 class ValueField final : public Slider
 {
 public:
-    explicit ValueField (const String& name) : title (name)
+    explicit ValueField (const String& name) : Slider (name)
     {
         setSliderStyle (Slider::RotaryVerticalDrag);
         setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
@@ -182,34 +153,15 @@ public:
 
     void paint (Graphics& g) override
     {
-        using namespace theme;
-
-        auto bounds = getLocalBounds().toFloat();
-        const auto font = capsFont (10.0f);
-        const auto titleWidth = GlyphArrangement::getStringWidth (font, title) + 10.0f;
-
-        g.setColour (haze);
-        g.setFont (font);
-        g.drawText (title, bounds.removeFromLeft (titleWidth), Justification::centredLeft, false);
-
-        const auto pill = bounds.reduced (0.5f, 3.5f);
-        const auto radius = pill.getHeight() * 0.5f;
-
-        g.setColour (Colour (0x73000000));
-        g.fillRoundedRectangle (pill, radius);
-        g.setColour (isMouseOverOrDragging() ? ember.withAlpha (0.7f) : Colour (0x33ffd2d6));
-        g.drawRoundedRectangle (pill, radius, 1.0f);
-
-        g.setColour (mist);
-        g.setFont (monoFont (11.0f).boldened());
-        g.drawText (getTextFromValue (getValue()), pill, Justification::centred, false);
+        const auto r = getLocalBounds().toFloat();
+        sobre::box (g, r, isMouseOverOrDragging());
+        g.setColour (sobre::ink);
+        g.setFont (sobre::mono (13.0f));
+        g.drawText (sobre::sentence (getTextFromValue (getValue())), r, Justification::centred, false);
     }
 
     void mouseEnter (const MouseEvent& e) override { Slider::mouseEnter (e); repaint(); }
     void mouseExit (const MouseEvent& e) override  { Slider::mouseExit (e); repaint(); }
-
-private:
-    String title;
 };
 
 } // namespace onirique
